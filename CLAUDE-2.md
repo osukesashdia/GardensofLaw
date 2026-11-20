@@ -1,0 +1,119 @@
+# CLAUDE.md: Garden of Laws (Unity)
+
+This file gives Claude Code the context for this project. Read it first. The full game design is in `docs/PROPOSAL.md`.
+
+## The project in short
+- **Garden of Laws** is a serious game for children aged 9–12. Kids explore nature, discover the mathematical law behind a pattern, then write that law in Python to grow their own art.
+- It is a university group project for the M2 HCI programme at Université Paris-Saclay. The team is called **The Gardeners**: SASHIDA Osuke (tech lead, works with Claude) and ZHOU Pingtiao (art, texts, play-testing).
+- **The deliverable is a demo, not a full game.** Always take the simplest path that works and looks good in a presentation.
+- **Unity is required** by the course. Version: **Unity 6.3 LTS**, 2D, URP template.
+- **The user is new to Unity.** When the user has to do something in the Editor, give exact click-by-click steps and explain briefly why.
+
+## Design rules (from the proposal, do not break these)
+1. **The phenomenon comes first.** The child sees and plays before any explanation.
+2. **The answer is never shown.** No text may state the law (e.g. never write "the turn is 360 / n").
+3. **A term is named only after the discovery.** For example, the word "variable" and the law's name appear only in the Book of Laws page that unlocks after the win.
+4. **Owl Kepler never gives the answer, only asks.** His hint ladder:
+   - **Glow:** the drawing marks the gap in red.
+   - **Ask:** a short question, after 2 failed runs or 30 s idle.
+   - **Nudge:** wiggles the slider or input field to change.
+   - **Fill-in:** partial code like `360 / ___`, only when the child presses "Ask Kepler".
+5. **Checks use the program's values, not the image.** Level 1 passes when n × angle = 360 for n = 3, 5, 8 and 12.
+6. **On failure, show what already works first, then mark what differs in red.**
+7. **The Shake (wind):** the game changes the rules so a hard-coded answer breaks and the child has to generalise.
+8. **Each concept keeps one colour across all levels** (see the palette).
+
+## Palette (`Scripts/Core/Palette.cs`)
+| Name | Hex | Use |
+|---|---|---|
+| Night Soil | #14161F | background |
+| Moss Shadow | #1F2230 | panels |
+| Moonlight | #ECEAF2 | text |
+| Petal Rose | #C2557A | drawings |
+| Pollen Gold | #F2B33D | Lumi, rewards |
+| Law Blue | #5B8DEF | variables, current line, actions |
+| Loop Purple | #9B7BEA | loops (`for`, `in`) |
+| Leaf Green | #5FBF7F | success, functions |
+| Ember Red | #E5534B | gaps, errors |
+
+## Characters
+- **Lumi:** a firefly light. The code moves it, and its glowing trail is the drawing.
+- **Owl Kepler:** the guide. Currently drawn from UI circles in `Kepler.cs`; ZHOU may replace it with a sprite.
+- **Book of Laws:** each law found unlocks a page with its Python name.
+
+## Levels
+| Level | Concept | Status |
+|---|---|---|
+| 1 · Flower | variable, loop | **Written. Being tested in Unity for the first time.** |
+| 2 · Snowflake | nested loop (drag-and-drop code blocks) | Not started |
+| 3 · Flower Tool | function `def flower(n, size):` (typed code) | Not started |
+| Free Garden | free use of `flower()` and `next_spot()` | Not started (optional for the demo) |
+
+**Demo priority:** Level 1 must be finished and polished. Level 2 is nice to have. Level 3 only if time allows. Saving the Free Garden, polished Nudge animations and final art can be cut.
+
+### Level 1 steps (as implemented in `Level1Game.cs`)
+1. **Petals:** drag `n` (3–12). The flower always closes because the angle is hidden and auto-set to 360/n. The step completes after the child has tried 4 different values.
+2. **Close:** `n` is locked at 6. The child drags `turn` (10–120) until the flower closes (60).
+3. **Wind:** a shake sets n = 5 and the old turn breaks; the child fixes it (72). Then n = 8 (45). Answers are saved as "notes".
+4. **Law:** the child types an expression in `turn( ___ )`. The game tests n = 3, 5, 8 and 12 with an animation and shows green or red chips. A win unlocks Book of Laws page 1.
+5. **Free:** n from 3 to 36, size and colour can change; the drawing uses the child's own expression.
+
+## Architecture
+Everything lives in `Assets/GardenOfLaws/`.
+```
+Scripts/Core/
+  Palette.cs       colours
+  UIFactory.cs     builds uGUI from code; procedural sprites (circle, glow, rounded rect)
+  LineGraphic.cs   thick polylines as a uGUI Graphic (pipeline-independent)
+  FlowerDrawer.cs  Lumi's turtle drawing: petals, gap/overlap marks, animation, flash, shake
+  Kepler.cs        owl + speech bubble: Say / Ask / Oops / Cheer / Nudge
+  BookOfLaws.cs    overlay with locked/unlocked law pages
+  MiniPy.cs        tiny Python expression evaluator with kid-friendly error messages
+Scripts/Level1/
+  Level1Game.cs    builds the whole screen in Awake(), step state machine, hint ladder
+Editor/
+  GardenMenu.cs    menu "Garden of Laws > Create Level 1 Scene" / "Open Level 1 Scene"
+Scenes/
+  Level1_Flower.unity   (generated by the menu: camera + one object with Level1Game)
+```
+
+### Key technical decisions (keep them unless there's a good reason)
+- **The UI is built entirely from code** at runtime (`Awake`). A scene only needs a camera and one GameObject. This avoids scene merge conflicts and fragile manual setup. The downside is that the UI isn't visible in Edit mode; that's accepted for the demo.
+- **Layout uses a 1920×1080 reference** (`CanvasScaler`, ScaleWithScreenSize, match 0.5). `UIFactory` coordinates are `(x, y, w, h)` from the **top-left of the parent, y going down**.
+- **Text uses legacy `UnityEngine.UI.Text`** with the built-in `LegacyRuntime.ttf`, not TextMeshPro, so nothing needs importing. Avoid special glyphs (✓ ✗ ▶ →, emoji) because the font may not contain them. `°` and `·` are fine.
+- **Drawing uses `LineGraphic`** (a uGUI mesh), not LineRenderer or SpriteRenderer, so it works with URP and the 2D renderer without materials or lights.
+- **Input:** the EventSystem is created at runtime. With `ENABLE_INPUT_SYSTEM` it uses `InputSystemUIInputModule` + `AssignDefaultActions()`; otherwise `StandaloneInputModule`. **Do not use `UnityEngine.Input.*`** (the legacy API throws errors when only the new Input System is active).
+- **Python is not really executed.** Unity runs C#. `MiniPy` evaluates expressions only: numbers, names, `+ - * / // % **`, parentheses, unary minus. Level 3 will need a small interpreter for a subset: `def`, `for i in range(...)`, function calls, `forward`/`turn`/`petal`/`next_spot`. Extend MiniPy rather than embedding a real Python runtime.
+- **No assembly definitions (asmdef)**, so the default Assembly-CSharp can see the Input System package.
+- **Namespace:** `GardenOfLaws`. Editor code lives in `GardenOfLaws.EditorTools` inside `#if UNITY_EDITOR`.
+
+### Patterns to reuse for Levels 2 and 3
+- Make one `LevelNGame.cs` per level, built with the same `UIFactory` / `Kepler` / `BookOfLaws` / `FlowerDrawer`-style components.
+- Add a menu item in `GardenMenu.cs` for each level's scene.
+- Use the same step state machine: `Enter(step)`, `Complete(msg)`, and `GiveHint(childAsked)` with `hintLevel` 0–3.
+- Level 2's arm/snowflake drawer and Level 3's flower bed can generalise `FlowerDrawer` into a small turtle that takes a list of commands.
+
+## Working with the user (workflow)
+- After changing scripts, Unity recompiles when its window gets focus. Check the Console for errors.
+- If a Unity MCP is connected (e.g. "MCP for Unity"), use it to read Console errors, enter and exit Play mode and take Game view screenshots. Otherwise ask the user for a screenshot and the Console text.
+- Unity's Editor log (useful for compile errors without an MCP):
+  - Windows: `%LOCALAPPDATA%\Unity\Editor\Editor.log`
+  - macOS: `~/Library/Logs/Unity/Editor.log`
+- Test in the Game view at **1920×1080 (16:9)**.
+- Keep changes small and test-able. After each change, tell the user exactly what to look at in Play mode.
+
+## Group work and Git
+- One GitHub repo for the whole Unity project, using Unity's standard `.gitignore` (ignore `Library/`, `Temp/`, `Obj/`, `Logs/`, `UserSettings/`, `Build/`, `*.csproj`, `*.sln`). **Always commit `.meta` files.**
+- Each person works on a branch and merges into `main` when their part works.
+- **Never edit the same scene or prefab on two branches at once**, because Unity's YAML merges badly. Building the UI from code already avoids most conflicts.
+- Suggested split: Osuke (+ Claude) on code and levels; ZHOU on art sprites, Kepler's texts, Book of Laws content and play-testing.
+- Commit or push only when the user asks.
+
+## Open items / ideas
+- [ ] First Play-mode test of Level 1 in Unity 6.3 and fixing any errors
+- [ ] Check layout, text sizes and animation speed with the user
+- [ ] Replace the circle-owl with ZHOU's Kepler sprite (and maybe a Lumi sprite)
+- [ ] Level 2 · Snowflake (drag-and-drop blocks, nested loop, symmetry check for 5, 6 and 8 arms)
+- [ ] Level 3 · Flower Tool (typed `def flower(n, size):`, order cards, flower bed)
+- [ ] Simple title/menu scene linking the levels (for the demo)
+- [ ] Record a demo video
