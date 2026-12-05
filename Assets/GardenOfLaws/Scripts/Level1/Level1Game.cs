@@ -11,6 +11,7 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 namespace GardenOfLaws
@@ -107,6 +108,7 @@ namespace GardenOfLaws
             }
             drawer = FlowerDrawer.Create(garden, new Vector2(0, 10));
             banner = UIFactory.Txt(garden, "Banner", 0, 24, 1160, 70, "", 46, Palette.PollenGold, TextAnchor.MiddleCenter, true);
+            GardenHub.AddMenuButton(garden);
         }
 
         void BuildTopBar()
@@ -126,18 +128,7 @@ namespace GardenOfLaws
                 UIFactory.Fill(stepChips[i].rectTransform);
             }
 
-            book = BookOfLaws.Create(canvas, bar, 880, 15, new[]
-            {
-                new BookOfLaws.Page
-                {
-                    lockedHint = "This page is still empty.\n\nFind the secret of the flowers to fill it in.",
-                    title = "The Full-Turn Law",
-                    body = "A full turn is 360°.\n\nShare it equally among n petals and the flower always closes, for any n.\n\n" +
-                           "<color=" + Palette.Tag(Palette.LawBlue) + ">n</color> is a <b>variable</b>: a name that holds a number. " +
-                           "When n changes, the turn changes with it.",
-                    python = "turn(360 / n)"
-                }
-            });
+            book = BookOfLaws.Create(canvas, bar, 880, 15, LawPages.Load());
         }
 
         void BuildPanel()
@@ -251,6 +242,7 @@ namespace GardenOfLaws
             runBtn.gameObject.SetActive(false);
             hintBtn.gameObject.SetActive(true);
             nextBtn.gameObject.SetActive(false);
+            nextBtn.GetComponentInChildren<Text>().text = "Next  >";
             nSlider.interactable = true;
             turnSlider.interactable = true;
             drawer.showGap = true;
@@ -316,6 +308,8 @@ namespace GardenOfLaws
                     sizeRow.gameObject.SetActive(true);
                     colorRow.gameObject.SetActive(true);
                     hintBtn.gameObject.SetActive(false);
+                    nextBtn.gameObject.SetActive(true);
+                    nextBtn.GetComponentInChildren<Text>().text = "Next level  >";
                     SetSlider(nSlider, 3, 36, 7);
                     SetSlider(sizeSlider, 40, 100, 100);
                     sizeValue.text = "100";
@@ -342,7 +336,13 @@ namespace GardenOfLaws
         {
             Touch();
             if (book.IsOpen) book.Close();
-            if (step == Step.Free) return;
+            if (step == Step.Free)
+            {
+                if (GardenHub.Go(2)) return;
+                if (Application.CanStreamedLevelBeLoaded("Level2_Snowflake")) SceneManager.LoadScene("Level2_Snowflake");
+                else kepler.Say("Level 2 is not in the build yet. Use Garden of Laws > Create Level 2 Scene.");
+                return;
+            }
             Enter(step + 1);
         }
 
@@ -499,6 +499,7 @@ namespace GardenOfLaws
             page.python = norm == "360/n" ? "turn(360 / n)" : "turn(360 / n)\n<size=22><color=" + Palette.Tag(Palette.Dim) + ">you wrote: turn(" + law + ")</color></size>";
             yield return new WaitForSeconds(1.6f);
             book.Unlock(0);
+            LawPages.MarkFound(0);
             book.Open();
             stepDone = true;
             nextBtn.gameObject.SetActive(true);

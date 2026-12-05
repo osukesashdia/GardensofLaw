@@ -265,6 +265,39 @@ namespace GardenOfLaws
             return field;
         }
 
+
+        /// <summary>Multi-line text box (Level 3 code). Text is typed at the top-left.</summary>
+        public static InputField InpMulti(Transform parent, string name, float x, float y, float w, float h,
+            string placeholder, int fontSize)
+        {
+            var bg = Img(parent, name, x, y, w, h, Palette.Bubble, Rounded);
+            bg.raycastTarget = true;
+            var field = bg.gameObject.AddComponent<InputField>();
+
+            var text = Txt(bg.transform, "Text", 0, 0, w, h, "", fontSize, Palette.Moonlight, TextAnchor.UpperLeft);
+            Fill(text.rectTransform);
+            text.rectTransform.offsetMin = new Vector2(12, 12);
+            text.rectTransform.offsetMax = new Vector2(-12, -12);
+            text.supportRichText = false;
+            text.verticalOverflow = VerticalWrapMode.Overflow;
+
+            var ph = Txt(bg.transform, "Placeholder", 0, 0, w, h, placeholder, fontSize, Palette.Dim, TextAnchor.UpperLeft);
+            Fill(ph.rectTransform);
+            ph.rectTransform.offsetMin = new Vector2(12, 12);
+            ph.rectTransform.offsetMax = new Vector2(-12, -12);
+            ph.fontStyle = FontStyle.Italic;
+            ph.verticalOverflow = VerticalWrapMode.Overflow;
+
+            field.textComponent = text;
+            field.placeholder = ph;
+            field.targetGraphic = bg;
+            field.lineType = InputField.LineType.MultiLineNewline;
+            field.caretColor = Palette.Moonlight;
+            field.customCaretColor = true;
+            field.selectionColor = Palette.A(Palette.LawBlue, 0.4f);
+            return field;
+        }
+
         public static void SetActive(Component c, bool on) { if (c != null) c.gameObject.SetActive(on); }
     }
 }

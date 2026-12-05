@@ -6,8 +6,20 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
+    path: Assets/GardenOfLaws/Scenes/Level1_Flower.unity
+    guid: 27a35fa7858f343c9a6bb3bc1a0c240b
+  - enabled: 1
     path: Assets/Scenes/SampleScene.unity
     guid: 8c9cfa26abfee488c85f1582747f6a02
+  - enabled: 1
+    path: Assets/GardenOfLaws/Scenes/Level2_Snowflake.unity
+    guid: 4a6cade61047041d2919c14cc63cb2d2
+  - enabled: 1
+    path: Assets/GardenOfLaws/Scenes/Level3_FlowerTool.unity
+    guid: 9b348d7bd0b2649628d0bbe6263ab282
+  - enabled: 1
+    path: Assets/GardenOfLaws/Scenes/Garden.unity
+    guid: 0b4c80211039a421a8266e7818b7e8f4
   m_configObjects:
     com.unity.dt.app-ui: {fileID: 11400000, guid: 1b1c20d82303e4b5781c3ef50ac1449f, type: 2}
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 2bcd2660ca9b64942af0de543d8d7100, type: 3}

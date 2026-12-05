@@ -10,7 +10,10 @@ namespace GardenOfLaws
 {
     public class MiniPyError : Exception
     {
-        public MiniPyError(string kidMessage) : base(kidMessage) { }
+        /// <summary>1-based source line the error belongs to, or -1 when unknown.</summary>
+        public int Line { get; }
+        public MiniPyError(string kidMessage) : base(kidMessage) { Line = -1; }
+        public MiniPyError(string kidMessage, int line) : base(kidMessage) { Line = line; }
     }
 
     public static class MiniPy
@@ -82,7 +85,9 @@ namespace GardenOfLaws
                 {
                     int s = i;
                     while (i < src.Length && (char.IsLetterOrDigit(src[i]) || src[i] == '_')) i++;
-                    list.Add(new Tok { type = T.Name, text = src.Substring(s, i - s) });
+                    string nm = src.Substring(s, i - s);
+                    if (nm.Trim('_').Length == 0) throw new MiniPyError("Fill in the blank ___ first.");
+                    list.Add(new Tok { type = T.Name, text = nm });
                     continue;
                 }
                 if (c == '(') { list.Add(new Tok { type = T.LParen, text = "(" }); i++; continue; }

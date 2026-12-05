@@ -59,6 +59,11 @@ namespace GardenOfLaws
             UIFactory.Fill(b.pageCode.rectTransform);
 
             UIFactory.Btn(page, "Close", 780, 560, 160, 54, "Close", Palette.LawBlue, Palette.NightSoil, b.Close);
+            if (pages.Length > 1)
+            {
+                UIFactory.Btn(page, "Prev", 50, 560, 70, 54, "<", Palette.Bubble, Palette.Moonlight, () => b.Turn(-1));
+                UIFactory.Btn(page, "NextPage", 134, 560, 70, 54, ">", Palette.Bubble, Palette.Moonlight, () => b.Turn(1));
+            }
             b.overlay.SetActive(false);
             b.Refresh();
             return b;
@@ -80,6 +85,12 @@ namespace GardenOfLaws
         }
 
         public void Close() => overlay.SetActive(false);
+
+        void Turn(int d)
+        {
+            shown = Mathf.Clamp(shown + d, 0, pages.Length - 1);
+            ShowPage(shown);
+        }
         public bool IsOpen => overlay != null && overlay.activeSelf;
 
         void ShowPage(int i)
