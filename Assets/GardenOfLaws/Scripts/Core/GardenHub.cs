@@ -7,6 +7,42 @@ using UnityEngine.UI;
 
 namespace GardenOfLaws
 {
+    /// <summary>Menu card that lights up under the mouse, so the child sees it can be clicked.</summary>
+    public class HoverCard : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
+    {
+        Image card, ring, playBg;
+        Text play;
+        bool over;
+        float k;
+
+        public void Init(Image card, Image ring, Image playBg, Text play)
+        {
+            this.card = card; this.ring = ring; this.playBg = playBg; this.play = play;
+        }
+
+        public void OnPointerEnter(PointerEventData e) { over = true; Sfx.Play(Sfx.Hover); }
+        public void OnPointerExit(PointerEventData e) => over = false;
+        void OnDisable() { over = false; k = 0f; Apply(); }
+
+        void Update()
+        {
+            float target = over ? 1f : 0f;
+            if (Mathf.Approximately(k, target)) return;
+            k = Mathf.MoveTowards(k, target, Time.unscaledDeltaTime * 6f);
+            Apply();
+        }
+
+        void Apply()
+        {
+            if (card == null) return;
+            transform.localScale = Vector3.one * (1f + 0.025f * k);
+            card.color = Color.Lerp(Palette.MossShadow, Color.Lerp(Palette.MossShadow, Palette.LawBlue, 0.22f), k);
+            ring.color = Palette.A(Palette.PollenGold, 0.75f * k);
+            playBg.color = Palette.A(Palette.PollenGold, k);
+            play.color = Color.Lerp(Palette.PollenGold, Palette.NightSoil, k);
+        }
+    }
+
     public class GardenHub : MonoBehaviour
     {
         public static GardenHub Instance { get; private set; }
@@ -14,12 +50,12 @@ namespace GardenOfLaws
         GameObject menuRoot, current;
         Text[] pageState;
 
-        static readonly string[] Names = { "Flower", "Snowflake", "Flower Tool" };
+        static readonly string[] Names = { "Flower", "Snowflake", "Seeds" };
         static readonly string[] Teasers =
         {
             "Lumi the firefly draws with light.\nDrag the numbers and watch.",
             "Build a snowflake from\ncode blocks.",
-            "Write your own recipe\nand plant a whole garden."
+            "One seed packet,\nevery flower."
         };
 
         void Awake()
@@ -56,20 +92,27 @@ namespace GardenOfLaws
             {
                 int level = i + 1;
                 float x = 180 + i * 520;
+                var ring = UIFactory.Img(cgo.transform, "Ring" + level, x - 14, 306, 508, 548, Palette.A(Palette.PollenGold, 0f), UIFactory.Rounded);
                 var card = UIFactory.Img(cgo.transform, "Card" + level, x, 320, 480, 520, Palette.MossShadow, UIFactory.Rounded);
                 card.raycastTarget = true;
                 var btn = card.gameObject.AddComponent<Button>();
                 btn.targetGraphic = card;
-                btn.onClick.AddListener(() => Launch(level));
+                btn.onClick.AddListener(() => { Sfx.Play(Sfx.Click); Launch(level); });
+                var hover = card.gameObject.AddComponent<HoverCard>();
                 UIFactory.Txt(card.transform, "Num", 0, 40, 480, 40, "LEVEL " + level, 28, Palette.LawBlue, TextAnchor.MiddleCenter, true);
                 UIFactory.Txt(card.transform, "Name", 0, 90, 480, 70, Names[i], 52, Palette.Moonlight, TextAnchor.MiddleCenter, true);
                 UIFactory.Txt(card.transform, "Teaser", 30, 200, 420, 120, Teasers[i], 28, Palette.Moonlight, TextAnchor.UpperCenter);
                 pageState[i] = UIFactory.Txt(card.transform, "Page", 0, 360, 480, 40, "", 26, Palette.Dim, TextAnchor.MiddleCenter, true);
-                UIFactory.Txt(card.transform, "Play", 0, 440, 480, 50, "Play", 34, Palette.PollenGold, TextAnchor.MiddleCenter, true);
+                var play = UIFactory.Img(card.transform, "PlayBg", 150, 432, 180, 64, Palette.A(Palette.PollenGold, 0f), UIFactory.Rounded);
+                var playTxt = UIFactory.Txt(play.transform, "Play", 0, 0, 180, 64, "Play", 34, Palette.PollenGold, TextAnchor.MiddleCenter, true);
+                UIFactory.Fill(playTxt.rectTransform);
+                hover.Init(card, ring, play, playTxt);
             }
 
-            UIFactory.Btn(cgo.transform, "Reset", 1660, 1000, 220, 50, "Reset progress", Palette.Bubble, Palette.Dim, () => { LawPages.ResetAll(); RefreshCards(); });
+            UIFactory.Btn(cgo.transform, "Reset", 1660, 1000, 220, 50, "Reset progress", Palette.Bubble, Palette.Dim, () => { LawPages.ResetAll(); Progress.ResetAll(); RefreshCards(); });
+            LevelShell.AddMusicButton(cgo.transform, 1660, 940);
             RefreshCards();
+            Sfx.StartMusic();
         }
 
         void OnDestroy() { if (Instance == this) Instance = null; }

@@ -137,6 +137,7 @@ namespace GardenOfLaws
             if (Locked || !Accepts(d.Kind)) return false;
             Data = d.Clone();
             Refresh();
+            Sfx.Play(Sfx.Snap);
             if (!silent) Changed?.Invoke();
             return true;
         }
