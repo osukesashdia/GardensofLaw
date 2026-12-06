@@ -21,8 +21,9 @@ namespace GardenOfLaws
         enum Step { Petals = 1, Close = 2, Wind = 3, Law = 4, Free = 5 }
 
         [Header("Tuning (safe to change)")]
-        public float askAfterIdleSeconds = 30f;
-        public float nudgeAfterIdleSeconds = 50f;
+        public float askAfterIdleSeconds = 20f;
+        public float nudgeAfterIdleSeconds = 40f;
+        public float bigHintIdleSeconds = 70f;
         public int[] windOrder = { 5, 8 };
         public int[] lawTests = { 3, 5, 8, 12 };
 
@@ -32,9 +33,8 @@ namespace GardenOfLaws
         FlowerDrawer drawer;
         Kepler kepler;
         BookOfLaws book;
-        Text stepLabel, titleText, instrText, codeText, notesText, banner, nValue, turnValue, sizeValue;
-        Text[] stepChips;
-        Image[] stepChipBg;
+        LevelShell shell;
+        Text stepLabel, titleText, instrText, codeText, notesText, nValue, turnValue, sizeValue;
         Slider nSlider, turnSlider, sizeSlider;
         RectTransform nRow, turnRow, sizeRow, colorRow, inputRow, chipsRow;
         InputField lawInput;
@@ -49,36 +49,41 @@ namespace GardenOfLaws
         float lastAction;
         int hintLevel;      // 0 none, 1 asked, 2 nudged, 3 filled-in
         int failCount;
+        bool bigHintOffered;
+        float turnUnit = 20f;          // the turn slider moves in steps of this many degrees
+        RectTransform tickRoot;
+        Image notesCard;
+        RectTransform notesRow;
+        int popIndex = -1;
+        float popT = -1f;
         readonly HashSet<int> triedN = new HashSet<int>();
         readonly List<Vector2Int> notes = new List<Vector2Int>();
         int windIndex;
         bool busy;
         string law = "360 / n";   // replaced by what the child typed
-        float bannerT = -1f;
 
         // =====================================================================
         // BUILD
         // =====================================================================
         void Awake()
         {
-            EnsureEventSystem();
-            var cam = Camera.main;
-            if (cam != null) { cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = Palette.NightSoil; }
+            shell = LevelShell.Build(this, "Level 1 · Flower", new[] { "Petals", "Close", "Wind", "Law", "Free" },
+                OnHintButton, OnRun, OnNext);
+            shell.StepClicked = GoBack;
+            canvas = shell.Canvas;
+            garden = shell.Garden;
+            panel = shell.Panel;
+            kepler = shell.Kepler;
+            book = shell.Book;
+            stepLabel = shell.StepLabel;
+            titleText = shell.Title;
+            instrText = shell.Instr;
+            hintBtn = shell.HintBtn;
+            runBtn = shell.RunBtn;
+            nextBtn = shell.NextBtn;
 
-            var cgo = new GameObject("Canvas", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
-            cgo.transform.SetParent(transform, false);
-            var c = cgo.GetComponent<Canvas>();
-            c.renderMode = RenderMode.ScreenSpaceOverlay;
-            var scaler = cgo.GetComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1920, 1080);
-            scaler.matchWidthOrHeight = 0.5f;
-            canvas = cgo.transform;
-
-            UIFactory.AddImage(UIFactory.Stretch(canvas, "Background").gameObject, Palette.NightSoil, null);
-
-            BuildGarden();
-            BuildTopBar();
+            drawer = FlowerDrawer.Create(garden, new Vector2(0, 10));
+            shell.BannerToFront();
             BuildPanel();
         }
 
@@ -94,52 +99,9 @@ namespace GardenOfLaws
 #endif
         }
 
-        void BuildGarden()
-        {
-            garden = UIFactory.Rect(canvas, "Garden", 0, 80, 1160, 1000);
-            // stars / distant fireflies
-            var rnd = new System.Random(7);
-            for (int i = 0; i < 46; i++)
-            {
-                float s = 4 + (float)rnd.NextDouble() * 10;
-                float a = 0.05f + (float)rnd.NextDouble() * 0.22f;
-                Color col = i % 6 == 0 ? Palette.PollenGold : Palette.Moonlight;
-                UIFactory.Img(garden, "Star", (float)rnd.NextDouble() * 1140, (float)rnd.NextDouble() * 980, s, s, Palette.A(col, a), UIFactory.Glow);
-            }
-            drawer = FlowerDrawer.Create(garden, new Vector2(0, 10));
-            banner = UIFactory.Txt(garden, "Banner", 0, 24, 1160, 70, "", 46, Palette.PollenGold, TextAnchor.MiddleCenter, true);
-            GardenHub.AddMenuButton(garden);
-        }
-
-        void BuildTopBar()
-        {
-            var bar = UIFactory.Rect(canvas, "TopBar", 0, 0, 1160, 80);
-            UIFactory.Txt(bar, "Title", 40, 20, 520, 44,
-                "<color=" + Palette.Tag(Palette.PollenGold) + ">Garden of Laws</color>  ·  Level 1: Flower", 30, Palette.Moonlight, TextAnchor.MiddleLeft, true);
-
-            string[] names = { "Petals", "Close", "Wind", "Law", "Free" };
-            stepChips = new Text[5];
-            stepChipBg = new Image[5];
-            for (int i = 0; i < 5; i++)
-            {
-                var bg = UIFactory.Img(bar, "Step" + (i + 1), 470 + i * 78, 22, 72, 40, Palette.MossShadow, UIFactory.Rounded);
-                stepChipBg[i] = bg;
-                stepChips[i] = UIFactory.Txt(bg.transform, "T", 0, 0, 72, 40, (i + 1) + " " + names[i], 15, Palette.Dim, TextAnchor.MiddleCenter, true);
-                UIFactory.Fill(stepChips[i].rectTransform);
-            }
-
-            book = BookOfLaws.Create(canvas, bar, 880, 15, LawPages.Load());
-        }
-
         void BuildPanel()
         {
-            panel = UIFactory.Img(canvas, "Panel", 1180, 30, 710, 1020, Palette.MossShadow, UIFactory.Rounded).rectTransform;
-            const float X = 36, W = 638;
-
-            stepLabel = UIFactory.Txt(panel, "StepLabel", X, 30, W, 32, "", 22, Palette.LawBlue, TextAnchor.UpperLeft, true);
-            titleText = UIFactory.Txt(panel, "Title", X, 62, W, 56, "", 40, Palette.Moonlight, TextAnchor.UpperLeft, true);
-            instrText = UIFactory.Txt(panel, "Instruction", X, 124, W, 120, "", 26, Palette.Moonlight);
-            instrText.lineSpacing = 1.1f;
+            const float X = LevelShell.X, W = LevelShell.W;
 
             // n slider
             nRow = UIFactory.Rect(panel, "RowN", X, 262, W, 56);
@@ -151,9 +113,10 @@ namespace GardenOfLaws
             // turn slider
             turnRow = UIFactory.Rect(panel, "RowTurn", X, 330, W, 56);
             UIFactory.Txt(turnRow, "Label", 0, 0, 90, 56, "turn", 30, Palette.LawBlue, TextAnchor.MiddleLeft, true);
-            turnSlider = UIFactory.Sld(turnRow, "Slider", 100, 4, 420, 48, 10, 120, 40, Palette.LawBlue);
-            turnValue = UIFactory.Txt(turnRow, "Value", 530, 0, 108, 56, "40", 34, Palette.LawBlue, TextAnchor.MiddleRight, true);
-            turnSlider.onValueChanged.AddListener(v => OnTurn(v));
+            turnSlider = UIFactory.Sld(turnRow, "Slider", 100, 0, 420, 44, 1, 6, 2, Palette.LawBlue);
+            tickRoot = UIFactory.Rect(turnRow, "Ticks", 100, 44, 420, 12);
+            turnValue = UIFactory.Txt(turnRow, "Value", 530, 0, 108, 56, "40°", 34, Palette.LawBlue, TextAnchor.MiddleRight, true);
+            turnSlider.onValueChanged.AddListener(v => { Sfx.Play(Sfx.Tick, 0.7f); OnTurn(Turn); });
 
             // size slider (free stage)
             sizeRow = UIFactory.Rect(panel, "RowSize", X, 330, W, 56);
@@ -175,7 +138,11 @@ namespace GardenOfLaws
             }
 
             // notes (wind / law)
-            notesText = UIFactory.Txt(panel, "Notes", X, 404, W, 90, "", 24, Palette.Moonlight);
+            notesCard = UIFactory.Img(panel, "Notes", X, 404, W, 90, Color.Lerp(Palette.CodeBg, Palette.PollenGold, 0.10f), UIFactory.Rounded);
+            var nl = UIFactory.Txt(notesCard.transform, "Label", 18, 6, 400, 30, "Lumi's notebook", 22, Palette.PollenGold, TextAnchor.UpperLeft, true);
+            nl.font = UIFactory.Fun;
+            notesRow = UIFactory.Rect(notesCard.transform, "Entries", 18, 38, W - 36, 44);
+            notesText = nl; // kept so older code that shows / hides the notes still works
 
             // code panel
             var code = UIFactory.Img(panel, "Code", X, 500, W, 240, Palette.CodeBg, UIFactory.Rounded).rectTransform;
@@ -202,17 +169,60 @@ namespace GardenOfLaws
                 UIFactory.Fill(testChipText[i].rectTransform);
             }
 
-            kepler = Kepler.Create(panel, X, 812, W, 140);
-
-            hintBtn = UIFactory.Btn(panel, "Hint", X, 966, 196, 58, "Ask Kepler", Palette.Bubble, Palette.Moonlight, OnHintButton);
-            runBtn = UIFactory.Btn(panel, "Run", X + 214, 966, 196, 58, "Run", Palette.LawBlue, Palette.NightSoil, OnRun);
-            nextBtn = UIFactory.Btn(panel, "Next", X + 428, 966, 210, 58, "Next  >", Palette.LeafGreen, Palette.NightSoil, OnNext);
         }
 
         // =====================================================================
         // FLOW
         // =====================================================================
-        void Start() => Enter(Step.Petals);
+        void Start()
+        {
+            int f = Mathf.Clamp(Progress.Furthest(1), 1, 5);
+            shell.SetFurthest(f);
+            LoadSaved();
+            Enter((Step)f);
+        }
+
+        void LoadSaved()
+        {
+            law = Progress.Get(1, "law", law);
+            notes.Clear();
+            foreach (var part in Progress.Get(1, "notes").Split(','))
+            {
+                var kv = part.Split(':');
+                if (kv.Length == 2 && int.TryParse(kv[0], out int n) && int.TryParse(kv[1], out int a)) notes.Add(new Vector2Int(n, a));
+            }
+        }
+
+        void SaveNotes()
+        {
+            var parts = new List<string>();
+            foreach (var x in notes) parts.Add(x.x + ":" + x.y);
+            Progress.Set(1, "notes", string.Join(",", parts));
+        }
+
+        /// <summary>Turn angle shown by the slider (the slider moves in notches of turnUnit degrees).</summary>
+        int Turn => Mathf.RoundToInt(turnSlider.value * turnUnit);
+
+        /// <summary>Notches for a flower with n petals: thirds of the closing turn, from about 10 to 120 degrees.
+        /// The answer is one notch among several, so the child still has to find it, but needs no fine mouse control.</summary>
+        void SetTurnScale(int n, int angle, bool avoidAnswer)
+        {
+            turnUnit = 360f / n / 3f;
+            int max = Mathf.FloorToInt(120f / turnUnit + 0.001f);
+            int idx = Mathf.Clamp(Mathf.RoundToInt(angle / turnUnit), 1, max);
+            if (avoidAnswer && idx == 3) idx = angle > 360f / n ? 4 : 2;
+            turnSlider.minValue = 1;
+            turnSlider.maxValue = max;
+            turnSlider.SetValueWithoutNotify(idx);
+            for (int i = tickRoot.childCount - 1; i >= 0; i--) Destroy(tickRoot.GetChild(i).gameObject);
+            float inset = 44 * 0.4f, usable = 420 - 2 * inset;
+            for (int i = 1; i <= max; i++)
+            {
+                float x = inset + (i - 1f) / (max - 1f) * usable;
+                UIFactory.Img(tickRoot, "Tick", x - 3, 2, 6, 6, Palette.A(Palette.Moonlight, 0.5f), UIFactory.Circle);
+            }
+            turnValue.text = Deg(Turn);
+        }
 
         void Enter(Step s)
         {
@@ -222,27 +232,28 @@ namespace GardenOfLaws
             stepDone = false;
             hintLevel = 0;
             failCount = 0;
+            bigHintOffered = false;
+            shell.GlowHintButton(false);
+            shell.CloseCard();
             Touch();
 
-            for (int i = 0; i < 5; i++)
-            {
-                bool cur = i + 1 == (int)s, done = i + 1 < (int)s;
-                stepChipBg[i].color = cur ? Palette.LawBlue : Palette.MossShadow;
-                stepChips[i].color = cur ? Palette.NightSoil : done ? Palette.LeafGreen : Palette.Dim;
-            }
+            shell.SetStep((int)s);
+            bool revisit = shell.IsRevisit((int)s);
 
             // default visibility
             nRow.gameObject.SetActive(false);
             turnRow.gameObject.SetActive(false);
+            notesCard.gameObject.SetActive(false);
+            drawer.secondsPerPetal = 0.07f;
             sizeRow.gameObject.SetActive(false);
             colorRow.gameObject.SetActive(false);
-            notesText.gameObject.SetActive(false);
+
             inputRow.gameObject.SetActive(false);
             chipsRow.gameObject.SetActive(false);
             runBtn.gameObject.SetActive(false);
             hintBtn.gameObject.SetActive(true);
             nextBtn.gameObject.SetActive(false);
-            nextBtn.GetComponentInChildren<Text>().text = "Next  >";
+            shell.SetNextLabel("Next  >");
             nSlider.interactable = true;
             turnSlider.interactable = true;
             drawer.showGap = true;
@@ -254,25 +265,38 @@ namespace GardenOfLaws
                     titleText.text = "How many petals?";
                     instrText.text = "Lumi the firefly draws a flower with its light.\nDrag <color=" + Palette.Tag(Palette.LawBlue) + "><b>n</b></color> and watch. What does n change?";
                     nRow.gameObject.SetActive(true);
-                    SetSlider(nSlider, 3, 12, 3);
+                    int startN = revisit ? Progress.GetInt(1, "petalsN", 6) : 3;
+                    SetSlider(nSlider, 3, 12, startN);
                     triedN.Clear();
-                    triedN.Add(3);
-                    drawer.Show(3, 120f, true);
-                    kepler.Say("Hoo! Lumi follows the code on the right. Move the n slider and see what happens.");
+                    triedN.Add(startN);
+                    drawer.Show(startN, 360f / startN, true);
+                    kepler.Say(revisit ? "Here is the last flower you made. Press Next to go on."
+                                       : "Hoo! Lumi follows the code on the right. Move the n slider and watch Lumi fly.");
                     break;
 
                 case Step.Close:
                     stepLabel.text = "STEP 2 · CLOSE THE FLOWER";
                     titleText.text = "Close the flower";
-                    instrText.text = "After each petal Lumi turns. Now <b>you</b> choose the turn.\nDrag <color=" + Palette.Tag(Palette.LawBlue) + "><b>turn</b></color> until the flower closes with no gap.";
+                    instrText.text = "After each petal, Lumi turns. <b>You</b> choose how far, in degrees (°).\nDrag <color=" + Palette.Tag(Palette.LawBlue) + "><b>turn</b></color> until the flower closes with no gap.";
                     nRow.gameObject.SetActive(true);
                     turnRow.gameObject.SetActive(true);
                     SetSlider(nSlider, 3, 12, 6);
                     nSlider.interactable = false;
-                    SetSlider(turnSlider, 10, 120, 40);
-                    notes.Clear();
-                    drawer.Show(6, 40f, true);
-                    kepler.Say("This flower has 6 petals. See the red part? Something is missing.");
+                    RebuildNotes();
+                    if (revisit)
+                    {
+                        SetTurnScale(6, 60, false);
+                        drawer.Show(6, 60f, true);
+                        kepler.Say("Here is the flower you closed. Press Next to go on.");
+                    }
+                    else
+                    {
+                        SetTurnScale(6, 40, false);
+                        notes.Clear();
+                        SaveNotes();
+                        drawer.Show(6, 40f, true);
+                        kepler.Say("This flower has 6 petals. See the red part? Something is missing.");
+                    }
                     break;
 
                 case Step.Wind:
@@ -281,22 +305,36 @@ namespace GardenOfLaws
                     instrText.text = "The wind changes the flowers. Close each new flower.";
                     nRow.gameObject.SetActive(true);
                     turnRow.gameObject.SetActive(true);
-                    notesText.gameObject.SetActive(true);
+                    notesCard.gameObject.SetActive(true);
                     nSlider.interactable = false;
-                    windIndex = 0;
-                    StartCoroutine(Wind());
+                    if (revisit)
+                    {
+                        int last = windOrder[windOrder.Length - 1];
+                        SetSlider(nSlider, 3, 12, last);
+                        SetTurnScale(last, 360 / last, false);
+                        drawer.Show(last, 360f / last, true);
+                        RebuildNotes();
+                        windIndex = windOrder.Length;
+                        kepler.Say("These are the flowers the wind brought. Look at your notes, then press Next.");
+                    }
+                    else
+                    {
+                        windIndex = 0;
+                        StartCoroutine(Wind());
+                    }
                     break;
 
                 case Step.Law:
                     stepLabel.text = "STEP 4 · THE LAW";
                     titleText.text = "One turn for every flower";
                     instrText.text = "The wind will keep changing n. Write <b>one</b> turn that closes the flower for <b>every</b> n.\nLumi will test it on 4 flowers.";
-                    notesText.gameObject.SetActive(true);
+                    notesCard.gameObject.SetActive(true);
                     inputRow.gameObject.SetActive(true);
                     chipsRow.gameObject.SetActive(true);
                     runBtn.gameObject.SetActive(true);
-                    lawInput.text = "";
+                    lawInput.text = revisit ? law : "";
                     ResetChips();
+                    RebuildNotes();
                     kepler.Say("You closed three flowers. But the wind never stops! Can you write a turn that works for any n?");
                     break;
 
@@ -309,25 +347,44 @@ namespace GardenOfLaws
                     colorRow.gameObject.SetActive(true);
                     hintBtn.gameObject.SetActive(false);
                     nextBtn.gameObject.SetActive(true);
-                    nextBtn.GetComponentInChildren<Text>().text = "Next level  >";
+                    shell.SetNextLabel("Finish my flower");
                     SetSlider(nSlider, 3, 36, 7);
                     SetSlider(sizeSlider, 40, 100, 100);
                     sizeValue.text = "100";
                     drawer.petalLength = 290f;
                     drawer.showGap = true;
                     RedrawFree(true);
-                    kepler.Say("There is no right answer here. Every flower you make uses your law.");
+                    kepler.Say("There is no right answer here. When your flower is just right, press Finish my flower.");
                     break;
             }
+            if (revisit && s != Step.Free)
+            {
+                stepDone = true;
+                nextBtn.gameObject.SetActive(true);
+            }
             nValue.text = ((int)nSlider.value).ToString();
-            turnValue.text = ((int)turnSlider.value).ToString();
+            turnValue.text = Deg(Turn);
             sizeValue.text = ((int)sizeSlider.value).ToString();
             UpdateCode();
         }
 
+        /// <summary>The child clicked an earlier step chip to look back at it.</summary>
+        void GoBack(int stepNo)
+        {
+            if (busy) return;
+            if (book.IsOpen) book.Close();
+            Enter((Step)stepNo);
+        }
+
+        static string Deg(int a) => a + "°";
+
         void Complete(string cheer)
         {
             stepDone = true;
+            Progress.Reach(1, (int)step + 1);
+            shell.SetFurthest(Mathf.Max(shell.Furthest, (int)step + 1));
+            shell.SetStep((int)step);
+            shell.GlowHintButton(false);
             nextBtn.gameObject.SetActive(true);
             kepler.Cheer(cheer);
         }
@@ -338,12 +395,20 @@ namespace GardenOfLaws
             if (book.IsOpen) book.Close();
             if (step == Step.Free)
             {
-                if (GardenHub.Go(2)) return;
-                if (Application.CanStreamedLevelBeLoaded("Level2_Snowflake")) SceneManager.LoadScene("Level2_Snowflake");
-                else kepler.Say("Level 2 is not in the build yet. Use Garden of Laws > Create Level 2 Scene.");
+                if (shell.InShowcase) return;
+                shell.Showcase("Your flower!", 3.5f, GoToLevel2);
                 return;
             }
             Enter(step + 1);
+        }
+
+        void GoToLevel2()
+        {
+            {
+                if (GardenHub.Go(2)) return;
+                if (Application.CanStreamedLevelBeLoaded("Level2_Snowflake")) SceneManager.LoadScene("Level2_Snowflake");
+                else { shell.EndShowcase(); kepler.Say("Level 2 is not in the build yet. Use Garden of Laws > Create Level 2 Scene."); }
+            }
         }
 
         // =====================================================================
@@ -356,8 +421,9 @@ namespace GardenOfLaws
             switch (step)
             {
                 case Step.Petals:
-                    drawer.Show(n, 360f / n, false);
+                    drawer.Show(n, 360f / n, true);
                     triedN.Add(n);
+                    Progress.SetInt(1, "petalsN", n);
                     if (!stepDone && triedN.Count >= 4)
                         Complete("Did you see it? Count the petals, then look at n. Press Next when you are ready.");
                     break;
@@ -368,13 +434,12 @@ namespace GardenOfLaws
             UpdateCode();
         }
 
-        void OnTurn(float t)
+        void OnTurn(int a)
         {
             Touch();
-            int a = Mathf.RoundToInt(t);
-            turnValue.text = a.ToString();
+            turnValue.text = Deg(a);
             int n = (int)nSlider.value;
-            drawer.Show(n, a, false);
+            drawer.Show(n, a, true);
             UpdateCode();
             if (busy) return;
 
@@ -408,15 +473,17 @@ namespace GardenOfLaws
             turnSlider.interactable = false;
             yield return new WaitForSeconds(windIndex == 0 ? 0.6f : 1.6f);
             int n = windOrder[windIndex];
-            int oldTurn = (int)turnSlider.value;
             Banner("Whoosh!");
+            shell.Gust();
             drawer.Shake();
             SetSlider(nSlider, 3, 12, n);
             nValue.text = n.ToString();
+            SetTurnScale(n, Turn, true);
+            int oldTurn = Turn;
             drawer.Show(n, oldTurn, true);
             UpdateCode();
             titleText.text = "A flower with " + n + " petals";
-            kepler.Say("The wind brought a flower with " + n + " petals. Your old turn (" + oldTurn + ") doesn't close it any more!");
+            kepler.Say("The wind brought a flower with " + n + " petals. A turn of " + oldTurn + "° doesn't close it. Drag turn again!");
             yield return new WaitForSeconds(0.4f);
             turnSlider.interactable = true;
             hintLevel = 0;
@@ -496,7 +563,9 @@ namespace GardenOfLaws
             kepler.Cheer("Hoo-hoo! One turn for every flower. That is a law of nature, and you found it!");
             var page = book.pages[0];
             string norm = law.Replace(" ", "");
-            page.python = norm == "360/n" ? "turn(360 / n)" : "turn(360 / n)\n<size=22><color=" + Palette.Tag(Palette.Dim) + ">you wrote: turn(" + law + ")</color></size>";
+            if (norm != "360/n") page.python += "\n<color=" + Palette.Tag(Palette.Dim) + "># you wrote: turn(" + law + ")</color>";
+            Progress.Set(1, "law", law);
+            Progress.Reach(1, (int)Step.Free);
             yield return new WaitForSeconds(1.6f);
             book.Unlock(0);
             LawPages.MarkFound(0);
@@ -524,21 +593,21 @@ namespace GardenOfLaws
         // =====================================================================
         void Update()
         {
-            // banner fade
-            if (bannerT >= 0f)
-            {
-                bannerT += Time.deltaTime;
-                float a = bannerT < 0.2f ? bannerT / 0.2f : Mathf.Clamp01(1f - (bannerT - 1.4f) / 0.6f);
-                banner.color = Palette.A(Palette.PollenGold, a);
-                banner.rectTransform.localScale = Vector3.one * (1f + Mathf.Max(0, 0.2f - bannerT) * 1.5f);
-                if (bannerT > 2f) bannerT = -1f;
-            }
-
-            if (step == Step.Free || busy || book.IsOpen) return;
-            float idle = Time.time - lastAction;
+            UpdateNotePop();
+            if (step == Step.Free || busy || book.IsOpen || shell.InShowcase) return;
             if (stepDone) return;
-            if (hintLevel == 0 && idle > askAfterIdleSeconds) GiveHint();
-            else if (hintLevel == 1 && idle > nudgeAfterIdleSeconds) GiveHint();
+            float idle = Time.time - lastAction;
+            // hints get bigger by themselves: after a pause or a few failed tries
+            int want = 0;
+            if (idle > askAfterIdleSeconds || failCount >= 2) want = 1;
+            if (idle > nudgeAfterIdleSeconds || failCount >= 3) want = 2;
+            if (want > hintLevel) GiveHint();
+            if (!bigHintOffered && hintLevel >= 2 && (idle > bigHintIdleSeconds || failCount >= 5))
+            {
+                bigHintOffered = true;
+                shell.GlowHintButton(true);
+                kepler.Ask("Stuck? Press the glowing Ask Kepler button for a bigger hint.", 3);
+            }
         }
 
         void OnHintButton()
@@ -551,13 +620,15 @@ namespace GardenOfLaws
         void Fail()
         {
             failCount++;
-            if (failCount >= 2 && hintLevel == 0) GiveHint();
+            lastAction = Time.time - 1f;
         }
 
         void GiveHint(bool childAsked = false)
         {
             if (stepDone) { kepler.Say("You did it! Press Next when you are ready."); return; }
-            int level = Mathf.Min(hintLevel + 1, childAsked && step == Step.Law ? 3 : 2);
+            int cap = step == Step.Law ? 3 : 2;
+            if (childAsked && hintLevel >= cap) { OfferAnswer(); return; }   // hint 4: the answer, after asking
+            int level = Mathf.Min(hintLevel + 1, childAsked ? cap : 2);
             hintLevel = Mathf.Max(hintLevel, level);
             lastAction = Time.time; // restart idle clock
 
@@ -566,40 +637,68 @@ namespace GardenOfLaws
             switch (step)
             {
                 case Step.Petals:
-                    if (level == 1) kepler.Ask("Count the petals. Now look at n. What do you notice?");
-                    else { kepler.Ask("Try a very small n, then a very big n. What changes in the flower?"); kepler.Nudge(nSlider.GetComponent<RectTransform>()); }
+                    if (level == 1) kepler.Ask("Count the petals. Now look at n. What do you notice?", level);
+                    else { kepler.Ask("Try a very small n, then a very big n. What changes in the flower?", level); kepler.Nudge(nSlider.GetComponent<RectTransform>()); }
                     break;
 
                 case Step.Close:
                 case Step.Wind:
                     if (level == 1)
                     {
-                        if (shape == FlowerDrawer.Shape.Gap) kepler.Ask("The red line shows a gap. Should Lumi turn a little more, or a little less?");
-                        else kepler.Ask("The red line shows petals going past the start. Should Lumi turn more, or less?");
+                        if (shape == FlowerDrawer.Shape.Gap) kepler.Ask("The red line shows a gap. Should Lumi turn a little more, or a little less?", level);
+                        else kepler.Ask("The red line shows petals going past the start. Should Lumi turn more, or less?", level);
                     }
                     else
                     {
                         kepler.Ask(step == Step.Close
-                            ? "Lumi turns " + n + " times. After the last turn, where should Lumi be facing?"
-                            : "Fewer petals than before, or more? Should each turn be bigger or smaller?");
+                            ? "Lumi turns " + n + " times. After the last turn, Lumi should face up again. Bigger turns, or smaller?"
+                            : "Fewer petals than before, or more? Should each turn be bigger or smaller?", level);
                         kepler.Nudge(turnSlider.GetComponent<RectTransform>());
                     }
                     break;
 
                 case Step.Law:
-                    if (level == 1) kepler.Ask("Look at your notes. Multiply n by its turn each time. What do you get?");
+                    if (level == 1) kepler.Ask("Look at your notes. Multiply n by its turn each time. What do you get?", level);
                     else if (level == 2)
                     {
-                        kepler.Ask("Which name in the code holds the number of petals? Can you use it inside turn( )?");
+                        kepler.Ask("Which name in the code holds the number of petals? Can you use it inside turn( )?", level);
                         kepler.Nudge(lawInput.GetComponent<RectTransform>());
                     }
                     else
                     {
                         lawInput.text = "360 / ";
-                        kepler.Ask("I wrote the start for you: 360 / ___. What should go in the blank?");
+                        kepler.Ask("I wrote the start for you: 360 / ___. What should go in the blank?", level);
                     }
                     break;
             }
+        }
+
+        /// <summary>Hint 4: Kepler first asks if the child wants the answer, then shows an example to copy.</summary>
+        void OfferAnswer()
+        {
+            kepler.Ask("Still stuck? That's OK. Do you want to see the answer?", 4);
+            shell.ConfirmAnswer(() =>
+            {
+                hintLevel = 4;
+                int n = (int)nSlider.value;
+                switch (step)
+                {
+                    case Step.Petals:
+                        shell.ShowAnswer("Drag n and count the petals each time. n is the number of petals: n = 5 draws 5 petals.", null);
+                        break;
+                    case Step.Close:
+                    case Step.Wind:
+                        int a = Mathf.RoundToInt(360f / n);
+                        shell.ShowAnswer("Drag turn to " + a + "°. " + n + " petals × " + a + "° = 360°, one full turn, so the flower closes.", null);
+                        kepler.Nudge(turnSlider.GetComponent<RectTransform>());
+                        break;
+                    case Step.Law:
+                        shell.ShowAnswer("Type this inside turn( ). A full turn is 360°, shared equally among n petals:", "turn(360 / n)");
+                        kepler.Nudge(lawInput.GetComponent<RectTransform>());
+                        break;
+                }
+                kepler.Say("Here is the answer. Copy it in yourself, then see it work!");
+            }, () => kepler.Say("Great, keep trying! Look at the red marks for a clue."));
         }
 
         // =====================================================================
@@ -620,17 +719,47 @@ namespace GardenOfLaws
         {
             foreach (var x in notes) if (x.x == n) return;
             notes.Add(new Vector2Int(n, a));
-            UpdateNotes();
+            SaveNotes();
+            RebuildNotes();
+            popIndex = notes.Count - 1;
+            popT = 0f;
+            Sfx.Play(Sfx.Snap);
         }
 
-        void UpdateNotes()
+        Text[] noteChips = new Text[0];
+
+        void RebuildNotes()
         {
-            if (notes.Count == 0) { notesText.text = ""; return; }
+            for (int i = notesRow.childCount - 1; i >= 0; i--) Destroy(notesRow.GetChild(i).gameObject);
             string blue = Palette.Tag(Palette.LawBlue);
-            var parts = new List<string>();
-            foreach (var x in notes)
-                parts.Add("n = <color=" + blue + "><b>" + x.x + "</b></color>  turn <color=" + blue + "><b>" + x.y + "</b></color>");
-            notesText.text = "<color=" + Palette.Tag(Palette.Dim) + ">Your notes</color>\n" + string.Join("     ·     ", parts);
+            noteChips = new Text[notes.Count];
+            float w = (LevelShell.W - 36 - 12 * 2) / 3f;
+            for (int i = 0; i < notes.Count; i++)
+            {
+                var bg = UIFactory.Img(notesRow, "Note", i * (w + 12), 0, w, 44, Palette.Bubble, UIFactory.Rounded);
+                var t = UIFactory.Txt(bg.transform, "T", 0, 0, w, 44,
+                    "n = <color=" + blue + "><b>" + notes[i].x + "</b></color>   turn <color=" + blue + "><b>" + notes[i].y + "°</b></color>",
+                    24, Palette.Moonlight, TextAnchor.MiddleCenter);
+                UIFactory.Fill(t.rectTransform);
+                noteChips[i] = t;
+            }
+            if (notes.Count == 0)
+            {
+                var t = UIFactory.Txt(notesRow, "Empty", 0, 0, LevelShell.W - 36, 44, "Every flower you close is written here.", 22, Palette.Dim, TextAnchor.MiddleLeft);
+                t.fontStyle = FontStyle.Italic;
+            }
+        }
+
+        void UpdateNotePop()
+        {
+            if (popT < 0f || popIndex < 0 || popIndex >= noteChips.Length) return;
+            popT += Time.deltaTime;
+            float k = Mathf.Clamp01(popT / 0.6f);
+            var chip = noteChips[popIndex].transform.parent;
+            chip.localScale = Vector3.one * (1f + 0.5f * (1f - k) * (1f - k));
+            chip.GetComponent<Image>().color = Color.Lerp(Palette.PollenGold, Palette.Bubble, k);
+            notesCard.color = Color.Lerp(Color.Lerp(Palette.CodeBg, Palette.PollenGold, 0.35f), Color.Lerp(Palette.CodeBg, Palette.PollenGold, 0.10f), k);
+            if (k >= 1f) popT = -1f;
         }
 
         void ResetChips()
@@ -649,11 +778,7 @@ namespace GardenOfLaws
             Banner(text);
         }
 
-        void Banner(string text)
-        {
-            banner.text = text;
-            bannerT = 0f;
-        }
+        void Banner(string text) => shell.Banner(text);
 
         static string V(string s) => "<color=" + Palette.Tag(Palette.LawBlue) + "><b>" + s + "</b></color>";
         static string K(string s) => "<color=" + Palette.Tag(Palette.LoopPurple) + "><b>" + s + "</b></color>";
@@ -670,7 +795,7 @@ namespace GardenOfLaws
                 case Step.Petals: turnArg = "<color=" + dim + ">?</color>"; break;
                 case Step.Law: turnArg = null; nStr = "<color=" + dim + ">(the wind decides)</color>"; break;
                 case Step.Free: turnArg = V(law); break;
-                default: turnArg = V(((int)turnSlider.value).ToString()); break;
+                default: turnArg = V(Turn.ToString()); break;
             }
 
             string s = "n = " + (step == Step.Law ? nStr : V(nStr)) + "\n" +

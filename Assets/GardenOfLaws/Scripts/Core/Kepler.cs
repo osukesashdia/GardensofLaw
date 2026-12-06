@@ -45,7 +45,7 @@ namespace GardenOfLaws
             // --- speech bubble ---
             k.bubbleImg = UIFactory.Img(root, "Bubble", 125, 0, w - 125, h, Palette.Bubble, UIFactory.Rounded);
             k.bubble = k.bubbleImg.rectTransform;
-            k.label = UIFactory.Txt(k.bubble, "Name", 22, 12, 300, 26, "Owl Kepler", 20, Palette.LoopPurple, TextAnchor.UpperLeft, true);
+            k.label = UIFactory.Txt(k.bubble, "Name", 22, 12, 480, 26, "Owl Kepler", 20, Palette.LoopPurple, TextAnchor.UpperLeft, true);
             k.text = UIFactory.Txt(k.bubble, "Text", 22, 40, w - 125 - 44, h - 50, "", 25, Palette.Moonlight);
             return k;
         }
@@ -60,19 +60,29 @@ namespace GardenOfLaws
             bounceT = 0f;
         }
 
-        /// <summary>A question (hint level "Ask"): bubble pulses so the child notices.</summary>
-        public void Ask(string question)
+        /// <summary>A question (hint level "Ask"): bubble pulses so the child notices.
+        /// level 1-3 shows which hint this is, so the child sees that hints get bigger.</summary>
+        public void Ask(string question, int level = 0)
         {
             text.text = question;
-            label.text = "Owl Kepler asks...";
+            label.text = level > 0 ? "Owl Kepler asks...   " + Dots(level) : "Owl Kepler asks...";
+            Sfx.Play(Sfx.Tick);
             label.color = Palette.PollenGold;
             bounceT = 0f;
             pulseT = 0f;
         }
 
         /// <summary>Something went wrong in the code (friendly).</summary>
+        static string Dots(int level)
+        {
+            string s = "";
+            for (int i = 1; i <= 4; i++) s += i <= level ? "<color=" + Palette.Tag(Palette.PollenGold) + ">●</color> " : "<color=" + Palette.Tag(Palette.Dim) + ">○</color> ";
+            return "<size=16>hint " + level + "/4  " + s + "</size>";
+        }
+
         public void Oops(string msg)
         {
+            Sfx.Play(Sfx.Oops, 0.7f);
             text.text = msg;
             label.text = "Hmm...";
             label.color = Palette.EmberRed;
@@ -82,6 +92,7 @@ namespace GardenOfLaws
 
         public void Cheer(string msg)
         {
+            Sfx.Play(Sfx.Success, 0.8f);
             text.text = msg;
             label.text = "Hoo-hoo!";
             label.color = Palette.LeafGreen;

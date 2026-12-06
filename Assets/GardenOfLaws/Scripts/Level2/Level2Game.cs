@@ -22,8 +22,9 @@ namespace GardenOfLaws
         enum Step { Arm = 1, Snowflake = 2, Wind = 3, Law = 4, Free = 5 }
 
         [Header("Tuning (safe to change)")]
-        public float askAfterIdleSeconds = 30f;
-        public float nudgeAfterIdleSeconds = 50f;
+        public float askAfterIdleSeconds = 20f;
+        public float nudgeAfterIdleSeconds = 40f;
+        public float bigHintIdleSeconds = 70f;
         public int windArms = 8;
         public int[] lawTests = { 5, 6, 8 };
 
@@ -51,6 +52,7 @@ namespace GardenOfLaws
         Color freeColour = Color.Lerp(Palette.Moonlight, Palette.LawBlue, 0.15f);
         float lastAction;
         int hintLevel, failCount;
+        bool bigHintOffered;
         string law = "";
 
         // =====================================================================
@@ -58,8 +60,9 @@ namespace GardenOfLaws
         // =====================================================================
         void Awake()
         {
-            shell = LevelShell.Build(this, "Level 2: Snowflake", new[] { "Arm", "Snowflake", "Wind", "Law", "Free" },
+            shell = LevelShell.Build(this, "Level 2 · Snowflake", new[] { "Arm", "Snowflake", "Wind", "Law", "Free" },
                 OnHintButton, OnRun, OnNext);
+            shell.StepClicked = GoBack;
             kepler = shell.Kepler;
             book = shell.Book;
             instrText = shell.Instr;
@@ -110,7 +113,25 @@ namespace GardenOfLaws
         // =====================================================================
         // FLOW
         // =====================================================================
-        void Start() => Enter(Step.Arm);
+        void Start()
+        {
+            int f = Mathf.Clamp(Progress.Furthest(2), 1, 5);
+            shell.SetFurthest(f);
+            law = Progress.Get(2, "law", "");
+            if (f >= 2) slotAFixed = true;
+            if (f >= 3)
+            {
+                wrapped = true;
+                var saved = Progress.Get(2, "turnBlock", "60");
+                keepB = new BlockData(BlockKind.Turn, saved);
+            }
+            Enter((Step)f);
+        }
+
+        void SaveTurnBlock()
+        {
+            if (slotB != null && slotB.Data != null && slotB.Data.Kind == BlockKind.Turn) Progress.Set(2, "turnBlock", slotB.Data.Arg);
+        }
 
         void Enter(Step s)
         {
@@ -120,8 +141,12 @@ namespace GardenOfLaws
             stepDone = false;
             hintLevel = 0;
             failCount = 0;
+            bigHintOffered = false;
+            shell.GlowHintButton(false);
+            shell.CloseCard();
             Touch();
             shell.SetStep((int)s);
+            bool revisit = shell.IsRevisit((int)s);
             statusText.text = "";
             view.ClearMarks();
             view.maxSeconds = 3f;
@@ -140,46 +165,68 @@ namespace GardenOfLaws
             switch (s)
             {
                 case Step.Arm:
-                    wrapped = false; slotAFixed = false; keepA = null; keepB = null; arms = 6;
+                    if (revisit) { wrapped = false; slotAFixed = true; arms = 6; }
+                    else { wrapped = false; slotAFixed = false; keepA = null; keepB = null; arms = 6; }
                     shell.StepLabel.text = "STEP 1 · ONE ARM";
                     shell.Title.text = "Build one arm";
                     instrText.text = "Lumi walks out along an arm of a snowflake and comes back.\nFill the empty slot with a block, then press Run.";
                     BuildCode();
                     BuildPalette(false);
-                    view.Clear();
-                    kepler.Say("Hoo! A snowflake starts with one arm. Drop a block into the empty slot, then press Run.");
+                    if (revisit) { ShowStatic(); kepler.Say("Here is the arm you built. Press Next to go on."); }
+                    else
+                    {
+                        view.Clear();
+                        kepler.Say("Hoo! A snowflake starts with one arm. Drop a block into the empty slot, then press Run.");
+                    }
                     break;
 
                 case Step.Snowflake:
                     shell.StepLabel.text = "STEP 2 · THE SNOWFLAKE";
                     shell.Title.text = "From one arm to a snowflake";
                     instrText.text = "One arm is lonely.\nBuild a whole snowflake with 6 arms.";
+                    arms = 6;
+                    if (revisit) wrapped = true;
                     BuildCode();
-                    BuildPalette(false);
+                    BuildPalette(wrapped);
                     ShowStatic();
-                    kepler.Say("One arm is not a snowflake. Can you make Lumi repeat the whole arm? Look at the purple block.");
+                    kepler.Say(revisit ? "Here is your snowflake with 6 arms. Press Next to go on."
+                                       : "One arm is not a snowflake. Can you make Lumi repeat the whole arm? Look at the purple block.");
                     break;
 
                 case Step.Wind:
                     shell.StepLabel.text = "STEP 3 · THE WIND";
                     shell.Title.text = "The wind is coming...";
                     instrText.text = "The wind changes the snowflake.\nFix your block so every arm fits again.";
-                    BuildCode();
-                    BuildPalette(true);
-                    shell.RunBtn.interactable = false;
-                    StartCoroutine(Wind());
+                    if (revisit)
+                    {
+                        wrapped = true;
+                        arms = windArms;
+                        BuildCode();
+                        BuildPalette(true);
+                        ShowStatic();
+                        kepler.Say("The wind brought " + windArms + " arms, and you fixed it. Press Next to go on.");
+                    }
+                    else
+                    {
+                        BuildCode();
+                        BuildPalette(true);
+                        shell.RunBtn.interactable = false;
+                        StartCoroutine(Wind());
+                    }
                     break;
 
                 case Step.Law:
                     shell.StepLabel.text = "STEP 4 · THE LAW";
                     shell.Title.text = "One turn for every snowflake";
-                    instrText.text = "The wind will keep changing the number of arms.\nMake <b>one</b> turn that works for <b>every</b> snowflake. Lumi will test three.";
+                    instrText.text = "The wind keeps changing <b>arms</b>: one number can't fit them all.\n<b>Type</b> a rule in your <color=" + Palette.Tag(Palette.LawBlue) + "><b>turn( )</b></color> block, like in Level 1.";
                     chipsRow.gameObject.SetActive(true);
                     ResetChips();
+                    if (revisit) wrapped = true;
                     BuildCode();
                     BuildPalette(true);
                     statusText.text = "";
-                    kepler.Say("The wind will choose 5, 6 or 8 arms. Can your turn block fit every snowflake? Lumi will test all three.");
+                    kepler.Say("No new blocks this time: you write the rule yourself! In Level 1 you wrote one turn for every flower. Can you do it for every snowflake?");
+                    if (slotB != null && slotB.Field != null) kepler.Nudge(slotB.Field.GetComponent<RectTransform>());
                     break;
 
                 case Step.Free:
@@ -195,17 +242,37 @@ namespace GardenOfLaws
                     armsValue.text = "6";
                     BuildCode();
                     if (slotB != null) slotB.Locked = true;
-                    SetNextLabel("Next level  >");
+                    SetNextLabel("Finish my snowflake");
                     shell.NextBtn.gameObject.SetActive(true);
                     RedrawFree();
-                    kepler.Say("There is no right answer here. Every snowflake you make uses your rule.");
+                    kepler.Say("There is no right answer here. When your snowflake is just right, press Finish my snowflake.");
                     break;
             }
+        }
+
+        void MarkRevisitDone()
+        {
+            stepDone = true;
+            shell.NextBtn.gameObject.SetActive(true);
+        }
+
+        /// <summary>The child clicked an earlier step chip to look back at it.</summary>
+        void GoBack(int stepNo)
+        {
+            if (busy) return;
+            if (book.IsOpen) book.Close();
+            Enter((Step)stepNo);
+            if (stepNo < shell.Furthest && (Step)stepNo != Step.Free) MarkRevisitDone();
         }
 
         void Complete(string cheer)
         {
             stepDone = true;
+            SaveTurnBlock();
+            Progress.Reach(2, (int)step + 1);
+            shell.SetFurthest(Mathf.Max(shell.Furthest, (int)step + 1));
+            shell.SetStep((int)step);
+            shell.GlowHintButton(false);
             shell.NextBtn.gameObject.SetActive(true);
             kepler.Cheer(cheer);
         }
@@ -216,15 +283,25 @@ namespace GardenOfLaws
             if (book.IsOpen) book.Close();
             if (step == Step.Free)
             {
-                if (GardenHub.Go(3)) return;
-                if (Application.CanStreamedLevelBeLoaded("Level3_FlowerTool")) SceneManager.LoadScene("Level3_FlowerTool");
-                else kepler.Say("Level 3 is not in the build yet. Use Garden of Laws > Create Level 3 Scene.");
+                if (shell.InShowcase) return;
+                shell.Showcase("Your snowflake!", 3.5f, GoToLevel3);
                 return;
             }
-            Enter(step + 1);
+            int nx = (int)step + 1;
+            Enter((Step)nx);
+            if (nx < shell.Furthest && (Step)nx != Step.Free) MarkRevisitDone();
         }
 
-        void SetNextLabel(string s) => shell.NextBtn.GetComponentInChildren<Text>().text = s;
+        void GoToLevel3()
+        {
+            {
+                if (GardenHub.Go(3)) return;
+                if (Application.CanStreamedLevelBeLoaded("Level3_FlowerTool")) SceneManager.LoadScene("Level3_FlowerTool");
+                else { shell.EndShowcase(); kepler.Say("Level 3 is not in the build yet. Use Garden of Laws > Create Level 3 Scene."); }
+            }
+        }
+
+        void SetNextLabel(string s) => shell.SetNextLabel(s);
 
         // =====================================================================
         // CODE PANEL (rebuilt when the structure changes)
@@ -247,6 +324,7 @@ namespace GardenOfLaws
             {
                 if (step == Step.Snowflake)
                 {
+                    armsText = TextRow(0, ArmsLine());   // arms = 6 is there before the loop block arrives
                     wrapSlot = SlotRow(0, 330, k => k == BlockKind.OuterLoop);
                     wrapSlot.Changed += OnWrapChanged;
                 }
@@ -297,6 +375,7 @@ namespace GardenOfLaws
         void OnSlotChanged()
         {
             Touch();
+            if (step != Step.Arm) SaveTurnBlock();
             if (slotA != null) slotA.SetAlert(false);
             if (slotB != null)
             {
@@ -356,6 +435,17 @@ namespace GardenOfLaws
         void BuildPalette(bool turnBlocks)
         {
             for (int i = paletteRow.childCount - 1; i >= 0; i--) Destroy(paletteRow.GetChild(i).gameObject);
+            paletteLabel.text = "Blocks";
+            if (step == Step.Law)
+            {
+                // no blocks to pick from: the child types the rule into the turn block
+                paletteLabel.text = "Need a reminder?";
+                var page1 = UIFactory.Btn(paletteRow, "Page1", 0, 0, 330, 52, "Book of Laws, page 1", Palette.Bubble, Palette.PollenGold, () => { Touch(); book.OpenPage(0); });
+                page1.GetComponentInChildren<Text>().fontSize = 22;
+                var tip = UIFactory.Txt(paletteRow, "Tip", 346, 0, W - 346, 52, "The name for the number of arms is <color=" + Palette.Tag(Palette.LawBlue) + "><b>arms</b></color>.", 21, Palette.Moonlight, TextAnchor.MiddleLeft);
+                tip.lineSpacing = 0.95f;
+                return;
+            }
             var blocks = new List<BlockData>();
             if (step == Step.Snowflake && !wrapped) blocks.Add(new BlockData(BlockKind.OuterLoop));
             else if (!turnBlocks)
@@ -534,6 +624,7 @@ namespace GardenOfLaws
             arms = windArms;
             UpdateArmsText();
             shell.Banner("Whoosh!");
+            shell.Gust();
             view.Shake();
             shell.Title.text = "A snowflake with " + arms + " arms";
             kepler.Say("The wind brought a snowflake with " + arms + " arms. Your old turn doesn't fit any more! Click the number in your turn block.");
@@ -612,6 +703,9 @@ namespace GardenOfLaws
             yield return new WaitForSeconds(1.6f);
             book.Unlock(1);
             LawPages.MarkFound(1);
+            Progress.Set(2, "law", law);
+            SaveTurnBlock();
+            Progress.Reach(2, (int)Step.Free);
             book.Open();
             stepDone = true;
             shell.NextBtn.gameObject.SetActive(true);
@@ -646,11 +740,19 @@ namespace GardenOfLaws
         // =====================================================================
         void Update()
         {
-            if (step == Step.Free || busy || book.IsOpen) return;
+            if (step == Step.Free || busy || book.IsOpen || shell.InShowcase) return;
             if (stepDone) return;
             float idle = Time.time - lastAction;
-            if (hintLevel == 0 && idle > askAfterIdleSeconds) GiveHint();
-            else if (hintLevel == 1 && idle > nudgeAfterIdleSeconds) GiveHint();
+            int want = 0;
+            if (idle > askAfterIdleSeconds || failCount >= 2) want = 1;
+            if (idle > nudgeAfterIdleSeconds || failCount >= 3) want = 2;
+            if (want > hintLevel) GiveHint();
+            if (!bigHintOffered && hintLevel >= 2 && (idle > bigHintIdleSeconds || failCount >= 5))
+            {
+                bigHintOffered = true;
+                shell.GlowHintButton(true);
+                kepler.Ask("Stuck? Press the glowing Ask Kepler button for a bigger hint.", 3);
+            }
         }
 
         void OnHintButton()
@@ -662,13 +764,15 @@ namespace GardenOfLaws
         void Fail()
         {
             failCount++;
-            if (failCount >= 2 && hintLevel == 0) GiveHint();
+            lastAction = Time.time - 1f;
         }
 
         void GiveHint(bool childAsked = false)
         {
             if (stepDone) { kepler.Say("You did it! Press Next when you are ready."); return; }
-            int level = Mathf.Min(hintLevel + 1, childAsked && step == Step.Law ? 3 : 2);
+            int cap = step == Step.Law ? 3 : 2;
+            if (childAsked && hintLevel >= cap) { OfferAnswer(); return; }   // hint 4: the answer, after asking
+            int level = Mathf.Min(hintLevel + 1, childAsked ? cap : 2);
             hintLevel = Mathf.Max(hintLevel, level);
             lastAction = Time.time;
 
@@ -697,7 +801,8 @@ namespace GardenOfLaws
                     if (slotB != null) target = slotB.Field != null ? slotB.Field.GetComponent<RectTransform>() : slotB.Rt;
                     break;
                 default:
-                    q = "Which name in the code holds the number of arms? Can you use it in your turn block?";
+                    q = level == 1 ? "Open the Book of Laws, page 1. How did you make one turn for every flower?"
+                                   : "In Level 1 the number of petals was n. Here the number of arms is called arms. Can you use it in your turn block?";
                     if (slotB != null) target = slotB.Field != null ? slotB.Field.GetComponent<RectTransform>() : slotB.Rt;
                     break;
             }
@@ -705,11 +810,39 @@ namespace GardenOfLaws
             if (level == 3 && step == Step.Law && slotB != null && slotB.Field != null)
             {
                 slotB.Field.text = "360 / ";
-                kepler.Ask("I wrote the start for you: 360 / ___. What goes in the blank?");
+                kepler.Ask("I wrote the start for you in the turn block: 360 / ... What comes next?", 3);
                 return;
             }
-            kepler.Ask(q);
+            kepler.Ask(q, level);
             if (level >= 2) kepler.Nudge(target);
+        }
+
+        /// <summary>Hint 4: Kepler first asks if the child wants the answer, then shows an example to copy.</summary>
+        void OfferAnswer()
+        {
+            kepler.Ask("Still stuck? That's OK. Do you want to see the answer?", 4);
+            shell.ConfirmAnswer(() =>
+            {
+                hintLevel = 4;
+                switch (step)
+                {
+                    case Step.Arm:
+                        shell.ShowAnswer("Drag the branch(20) block into the empty slot, then press Run.", "branch(20)");
+                        break;
+                    case Step.Snowflake:
+                        if (!wrapped) shell.ShowAnswer("Drag the purple loop block into the slot at the top. It repeats the whole arm.", "for arm in range(arms):");
+                        else shell.ShowAnswer("Put a turn block after go_home(). 6 arms × 60° = 360°, one full turn.", "turn(60)");
+                        break;
+                    case Step.Wind:
+                        shell.ShowAnswer("Click the number in your turn block and type 45. 8 arms × 45° = 360°.", "turn(45)");
+                        break;
+                    default:
+                        shell.ShowAnswer("Click inside your turn block and type this. A full turn, shared among all the arms:", "turn(360 / arms)");
+                        break;
+                }
+                if (slotB != null) kepler.Nudge(slotB.Rt);
+                kepler.Say("Here is the answer. Copy it in yourself, then press Run!");
+            }, () => kepler.Say("Great, keep trying! Look at the red arms for a clue."));
         }
 
         // =====================================================================

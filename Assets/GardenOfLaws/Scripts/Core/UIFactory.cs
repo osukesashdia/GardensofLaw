@@ -12,6 +12,20 @@ namespace GardenOfLaws
         static Font font;
         static Sprite circle, rounded;
 
+        static Font fun;
+        /// <summary>A playful, hand-written-looking font for titles (falls back to the normal font).</summary>
+        public static Font Fun
+        {
+            get
+            {
+                if (fun != null) return fun;
+                try { fun = Font.CreateDynamicFontFromOSFont(new[] { "Segoe Print", "Comic Sans MS", "Chalkboard SE", "Marker Felt", "Arial Rounded MT Bold" }, 40); }
+                catch { fun = null; }
+                if (fun == null) fun = Font;
+                return fun;
+            }
+        }
+
         public static Font Font
         {
             get
@@ -191,6 +205,7 @@ namespace GardenOfLaws
             b.colors = cb;
             var t = Txt(img.transform, "Label", 0, 0, w, h, label, 26, labelColor, TextAnchor.MiddleCenter, true);
             Fill(t.rectTransform);
+            if (!string.IsNullOrEmpty(label)) FitLabel(t, w - 16, 26);
             if (onClick != null) b.onClick.AddListener(onClick);
             return b;
         }
@@ -296,6 +311,43 @@ namespace GardenOfLaws
             field.customCaretColor = true;
             field.selectionColor = Palette.A(Palette.LawBlue, 0.4f);
             return field;
+        }
+
+        /// <summary>Width in px of one line of text in the game font.</summary>
+        public static float TextWidth(string text, int size, bool bold, Font f = null)
+        {
+            var settings = new TextGenerationSettings
+            {
+                font = f != null ? f : Font, fontSize = size, fontStyle = bold ? FontStyle.Bold : FontStyle.Normal,
+                scaleFactor = 1f, richText = true, generationExtents = new Vector2(4000, 200),
+                horizontalOverflow = HorizontalWrapMode.Overflow, verticalOverflow = VerticalWrapMode.Overflow,
+                pivot = Vector2.zero, color = Color.white, lineSpacing = 1f
+            };
+            var gen = new TextGenerator();
+            return gen.GetPreferredWidth(text, settings);
+        }
+
+        /// <summary>Height in px of wrapped text at a given width (to size boxes so nothing overlaps).</summary>
+        public static float TextHeight(string text, int size, float width, bool bold = false, float lineSpacing = 1f)
+        {
+            var settings = new TextGenerationSettings
+            {
+                font = Font, fontSize = size, fontStyle = bold ? FontStyle.Bold : FontStyle.Normal,
+                scaleFactor = 1f, richText = true, generationExtents = new Vector2(width, 4000),
+                horizontalOverflow = HorizontalWrapMode.Wrap, verticalOverflow = VerticalWrapMode.Overflow,
+                pivot = Vector2.zero, color = Color.white, lineSpacing = lineSpacing
+            };
+            return new TextGenerator().GetPreferredHeight(text, settings);
+        }
+
+        /// <summary>Shrink a one-line label until it fits its width (never wrap a short label).</summary>
+        public static void FitLabel(Text t, float maxWidth, int maxSize)
+        {
+            t.horizontalOverflow = HorizontalWrapMode.Overflow;
+            int size = maxSize;
+            bool bold = t.fontStyle == FontStyle.Bold;
+            while (size > 14 && TextWidth(t.text, size, bold, t.font) > maxWidth) size--;
+            t.fontSize = size;
         }
 
         public static void SetActive(Component c, bool on) { if (c != null) c.gameObject.SetActive(on); }
